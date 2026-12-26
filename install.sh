@@ -7,7 +7,7 @@ set -euo pipefail
 #  creates a Desktop/App Menu shortcut, and opens the Setup Wizard!
 # ==============================================================================
 
-REPO_URL="${CRAFTDOCK_REPO:-}"
+REPO_URL="${CRAFTDOCK_REPO:-https://github.com/gvarshithreddy1/craftdock.git}"
 INSTALL_DIR="${CRAFTDOCK_DIR:-$HOME/CraftDock}"
 
 BOLD='\033[1m'

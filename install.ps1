@@ -6,7 +6,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = if ($env:CRAFTDOCK_REPO) { $env:CRAFTDOCK_REPO } else { "" }
+$RepoUrl = if ($env:CRAFTDOCK_REPO) { $env:CRAFTDOCK_REPO } else { "https://github.com/gvarshithreddy1/craftdock.git" }
 $InstallDir = if ($env:CRAFTDOCK_DIR) { $env:CRAFTDOCK_DIR } else { Join-Path $env:USERPROFILE "CraftDock" }
 
 Write-Host ""
