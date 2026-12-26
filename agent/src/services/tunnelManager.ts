@@ -6,6 +6,7 @@ import { getAppSetting, setAppSetting } from '../db.js';
 
 export type TunnelStatus =
   | 'idle'
+  | 'stopped'
   | 'downloading'
   | 'awaiting_claim'
   | 'connecting'
@@ -21,6 +22,7 @@ export interface TunnelState {
   error: string | null;
   managed: boolean;
   systemDetected: boolean;
+  systemServiceInstalled: boolean;
   updatedAt: string;
 }
 
@@ -37,6 +39,7 @@ let state: TunnelState = {
   error: null,
   managed: false,
   systemDetected: false,
+  systemServiceInstalled: false,
   updatedAt: new Date().toISOString(),
 };
 
@@ -71,15 +74,33 @@ function isSystemPlayitRunning(): boolean {
   }
 }
 
+function isSystemPlayitInstalled(): boolean {
+  if (process.platform !== 'linux') return false;
+  if (fs.existsSync('/opt/playit/playitd') || fs.existsSync('/usr/lib/systemd/system/playit.service')) {
+    return true;
+  }
+  try {
+    const res = spawnSync('systemctl', ['list-unit-files', 'playit.service'], {
+      encoding: 'utf8',
+      timeout: 1500,
+    });
+    return res.status === 0 && (res.stdout || '').includes('playit.service');
+  } catch {
+    return false;
+  }
+}
+
 export function getTunnelState(): TunnelState {
   const savedAddr = (getAppSetting('cloud_vault_public_address') || '').trim() || null;
   const sysRunning = isSystemPlayitRunning();
+  const sysInstalled = isSystemPlayitInstalled();
 
   if (proc && !proc.killed) {
     return {
       ...state,
       publicAddress: state.publicAddress || savedAddr,
       systemDetected: sysRunning,
+      systemServiceInstalled: sysInstalled,
     };
   }
 
@@ -94,16 +115,30 @@ export function getTunnelState(): TunnelState {
       error: null,
       managed: false,
       systemDetected: true,
+      systemServiceInstalled: sysInstalled,
       updatedAt: new Date().toISOString(),
     };
   }
 
+  const hasSavedTunnel = Boolean(savedAddr || fs.existsSync(getManagedPlayitSecretPath()));
+  const nextStatus: TunnelStatus =
+    state.status === 'downloading' || state.status === 'error'
+      ? state.status
+      : hasSavedTunnel
+        ? 'stopped'
+        : 'idle';
+
   return {
     ...state,
-    status: state.status === 'downloading' || state.status === 'error' ? state.status : 'idle',
+    status: nextStatus,
     publicAddress: savedAddr,
+    detail:
+      nextStatus === 'stopped'
+        ? `Public tunnel (${savedAddr || 'playit.gg'}) is stopped — friends cannot join until you start it.`
+        : state.detail,
     managed: false,
     systemDetected: false,
+    systemServiceInstalled: sysInstalled,
   };
 }
 
@@ -205,6 +240,37 @@ export async function startManagedTunnel(): Promise<TunnelState> {
 
   if (isSystemPlayitRunning()) {
     return getTunnelState();
+  }
+
+  // If this Linux machine uses the system playit.service (and doesn't have a separate CraftDock-managed playit.toml),
+  // start playit.service via pkexec so the user keeps their exact existing public tunnel address in 1 click.
+  if (isSystemPlayitInstalled() && !fs.existsSync(getManagedPlayitSecretPath())) {
+    updateState({
+      status: 'connecting',
+      detail: 'Starting system playit.gg service...',
+      error: null,
+      managed: false,
+    });
+    const res = spawnSync('pkexec', ['systemctl', 'start', 'playit'], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    if (res.status === 0) {
+      await new Promise((r) => setTimeout(r, 1200));
+      if (isSystemPlayitRunning()) {
+        return getTunnelState();
+      }
+    }
+    const errMsg =
+      res.status === 126 || res.status === 127
+        ? 'Authentication cancelled. Run "sudo systemctl start playit" in terminal to start your tunnel.'
+        : (res.stderr || '').trim() || 'Could not start system playit.service. Run "sudo systemctl start playit".';
+    return updateState({
+      status: 'error',
+      detail: errMsg,
+      error: errMsg,
+      managed: false,
+    });
   }
 
   const binPath = await ensurePlayitBinary();

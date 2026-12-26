@@ -331,6 +331,7 @@ export interface CloudVaultConfig {
 export interface TunnelState {
   status:
     | 'idle'
+    | 'stopped'
     | 'downloading'
     | 'awaiting_claim'
     | 'connecting'
@@ -343,6 +344,7 @@ export interface TunnelState {
   error: string | null;
   managed: boolean;
   systemDetected: boolean;
+  systemServiceInstalled?: boolean;
   updatedAt: string;
 }
 

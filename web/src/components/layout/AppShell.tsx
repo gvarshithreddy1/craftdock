@@ -1,16 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Cube,
   GearSix,
+  GlobeHemisphereWest,
   HardDrives,
   MagicWand,
+  Play,
   SignOut,
   UserCircle,
+  WarningCircle,
 } from '@phosphor-icons/react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { cn } from '../../lib/cn';
+import type { TunnelState } from '../../lib/types';
 import { CraftDockLogo } from '../illustrations/CraftDockLogo';
 import {
   SETUP_WIZARD_DONE_KEY,
@@ -18,11 +22,55 @@ import {
 } from '../onboarding/SetupWizardModal';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { useToast } from '../ui/Toast';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, health, logout } = useAuth();
+  const { notify } = useToast();
   const location = useLocation();
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [tunnel, setTunnel] = useState<TunnelState | null>(null);
+  const [startingTunnel, setStartingTunnel] = useState(false);
+
+  const refreshTunnel = useCallback(() => {
+    if (!user) return;
+    api
+      .getTunnelStatus()
+      .then((res) => setTunnel(res.tunnel))
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    refreshTunnel();
+    const timer = window.setInterval(refreshTunnel, 12_000);
+    window.addEventListener('craftdock:setup-updated', refreshTunnel);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('craftdock:setup-updated', refreshTunnel);
+    };
+  }, [refreshTunnel]);
+
+  const handleStartTunnel = async () => {
+    setStartingTunnel(true);
+    try {
+      const res = await api.startTunnel();
+      setTunnel(res.tunnel);
+      if (res.tunnel.status === 'connected' || res.tunnel.status === 'system_running') {
+        notify('Public tunnel is live!', 'success', res.tunnel.publicAddress || undefined);
+      } else if (res.tunnel.status === 'error') {
+        notify('Could not start tunnel', 'error', res.tunnel.error || undefined);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to start tunnel', 'error');
+    } finally {
+      setStartingTunnel(false);
+    }
+  };
+
+  const tunnelLive = tunnel?.status === 'connected' || tunnel?.status === 'system_running';
+  const tunnelOffline =
+    Boolean(tunnel?.publicAddress) &&
+    (tunnel?.status === 'stopped' || tunnel?.status === 'error');
 
   // Auto-open guided setup wizard on very first launch when player profile hasn't been configured yet
   useEffect(() => {
@@ -85,6 +133,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4">
+            {tunnel?.publicAddress && (
+              <Badge
+                tone={tunnelLive ? 'accent' : 'warning'}
+                className="hidden md:inline-flex"
+              >
+                <GlobeHemisphereWest className="h-3.5 w-3.5" weight="duotone" aria-hidden="true" />
+                <span>{tunnelLive ? 'Tunnel Live' : 'Tunnel Offline'}</span>
+              </Badge>
+            )}
+
             <Button
               variant="secondary"
               size="sm"
@@ -146,6 +204,33 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
+
+      {tunnelOffline && tunnel && (
+        <div className="border-b border-warning/35 bg-warning/10">
+          <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-4 px-6 sm:px-10 lg:px-14 py-3.5">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <WarningCircle className="h-5 w-5 text-warning shrink-0 mt-0.5 sm:mt-0" weight="duotone" aria-hidden="true" />
+              <div className="text-sm leading-snug">
+                <span className="font-semibold text-warning">
+                  Public tunnel ({tunnel.publicAddress}) is offline.
+                </span>{' '}
+                <span className="text-foreground/85">
+                  {tunnel.error ||
+                    'Your playit.gg agent is not running, so friends outside your network cannot join until you start it.'}
+                </span>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              loading={startingTunnel}
+              onClick={handleStartTunnel}
+              leftIcon={<Play className="h-4 w-4" weight="fill" />}
+            >
+              Start Tunnel
+            </Button>
+          </div>
+        </div>
+      )}
 
       <main className="mx-auto w-full max-w-[1360px] flex-1 px-6 sm:px-10 lg:px-14 py-12 sm:py-16 lg:py-20">
         {children}
