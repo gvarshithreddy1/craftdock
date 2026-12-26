@@ -1,0 +1,180 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@theme {
+  --color-canvas: var(--color-background);
+  --color-well: var(--color-well);
+  --color-foreground: var(--color-foreground);
+  --color-primary: var(--color-primary);
+  --color-on-primary: var(--color-on-primary);
+  --color-secondary: var(--color-secondary);
+  --color-on-secondary: var(--color-on-secondary);
+  --color-accent: var(--color-accent);
+  --color-accent-hover: var(--color-accent-hover);
+  --color-accent-bright: var(--color-accent-bright);
+  --color-on-accent: var(--color-on-accent);
+  --color-card: var(--color-card);
+  --color-card-foreground: var(--color-card-foreground);
+  --color-muted: var(--color-muted);
+  --color-muted-foreground: var(--color-muted-foreground);
+  --color-border: var(--color-border);
+  --color-destructive: var(--color-destructive);
+  --color-on-destructive: var(--color-on-destructive);
+  --color-warning: var(--color-warning);
+  --color-info: var(--color-info);
+  --color-violet: var(--color-violet);
+  --color-ring: var(--color-ring);
+
+  --font-heading: var(--primitive-fontFamily-heading);
+  --font-body: var(--primitive-fontFamily-body);
+  --font-mono: var(--primitive-fontFamily-mono);
+
+  --shadow-card: var(--card-shadow);
+  --shadow-modal: var(--modal-shadow);
+  --shadow-glow: var(--primitive-shadow-glow);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--primitive-fontFamily-body);
+    scroll-behavior: smooth;
+    scroll-padding-top: var(--primitive-spacing-3xl);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--primitive-fontFamily-heading);
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  button, a, [role="button"], [role="tab"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+}
+
+/* Ambient architectural grid surface */
+.cd-grid-backdrop {
+  background-image:
+    radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--color-accent) 9%, transparent), transparent 44%),
+    radial-gradient(circle at 86% 12%, color-mix(in srgb, var(--color-info) 8%, transparent), transparent 38%),
+    linear-gradient(to right, color-mix(in srgb, var(--color-border) 12%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-border) 12%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 64px 64px, 64px 64px;
+}
+
+.cd-glow-text {
+  text-shadow: 0 0 18px color-mix(in srgb, var(--color-accent) 32%, transparent);
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: var(--primitive-spacing-sm);
+  height: var(--primitive-spacing-sm);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-well);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-secondary);
+  border-radius: var(--primitive-radius-full);
+  border: 2px solid var(--color-well);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border);
+}
+
+/* Purposeful subtle ambient animations */
+@keyframes cd-pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+@keyframes cd-float-slow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes cd-rain-fall {
+  0% {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(84px);
+    opacity: 0;
+  }
+}
+
+@keyframes cd-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.animate-cd-pulse-ring {
+  animation: cd-pulse-ring 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+.animate-cd-float {
+  animation: cd-float-slow 6.5s ease-in-out infinite;
+}
+
+.animate-cd-rain {
+  animation: cd-rain-fall 1.4s linear infinite;
+}
+
+.animate-cd-shimmer {
+  animation: cd-shimmer 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

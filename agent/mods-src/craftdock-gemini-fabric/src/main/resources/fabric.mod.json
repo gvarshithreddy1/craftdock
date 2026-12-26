@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "craftdock_gemini",
+  "version": "1.0.0",
+  "name": "CraftDock Gemini",
+  "description": "Talk to Google Gemini directly from Minecraft chat using /gemini <prompt> (server-side only).",
+  "authors": ["CraftDock"],
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "com.craftdock.gemini.CraftDockGeminiMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.0"
+  }
+}

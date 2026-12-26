@@ -1,0 +1,5 @@
+# Replace YOUR_PUBLIC_IP with your Oracle Cloud VM IP (uses free nip.io DNS + Let's Encrypt HTTPS!)
+# Or replace with your own custom domain like mc-api.example.com
+YOUR_PUBLIC_IP.nip.io {
+    reverse_proxy agent:4000
+}

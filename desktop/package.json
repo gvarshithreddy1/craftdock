@@ -1,0 +1,60 @@
+{
+  "name": "craftdock-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CraftDock All-in-One Modded Minecraft Launcher & Peer-Hosted Realm Desktop App",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron --no-sandbox .",
+    "dist:linux": "electron-builder --linux AppImage",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.craftdock.launcher",
+    "productName": "CraftDock Launcher",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "../agent/dist",
+        "to": "agent/dist"
+      },
+      {
+        "from": "../agent/assets",
+        "to": "agent/assets"
+      },
+      {
+        "from": "../agent/node_modules",
+        "to": "agent/node_modules"
+      },
+      {
+        "from": "../agent/package.json",
+        "to": "agent/package.json"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web/dist"
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Game"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  }
+}

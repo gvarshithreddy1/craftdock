@@ -1,0 +1,35 @@
+services:
+  agent:
+    build:
+      context: ../agent
+    container_name: craftdock-agent
+    restart: unless-stopped
+    env_file:
+      - ../agent/.env
+    environment:
+      - DATA_DIR=/var/lib/craftdock
+      - RUNTIME_MODE=docker
+    volumes:
+      # Same host path inside container so sibling Minecraft containers mount cleanly
+      - /var/lib/craftdock:/var/lib/craftdock
+      - /var/run/docker.sock:/var/run/docker.sock
+    expose:
+      - "4000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: craftdock-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - agent
+
+volumes:
+  caddy_data:
+  caddy_config:
