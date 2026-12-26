@@ -55,6 +55,7 @@ async function ensureAgentRunning(paths) {
   fs.mkdirSync(paths.dataDir, { recursive: true });
   agentProc = spawn(process.execPath, [paths.agentEntry], {
     cwd: paths.agentCwd,
+    windowsHide: true,
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
