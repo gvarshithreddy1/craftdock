@@ -20,7 +20,12 @@ import {
 import { api, buildConsoleWsUrl } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useStaggerReveal } from '../lib/motion';
-import type { ClientLaunchState, LiveServerState, ServerOverview } from '../lib/types';
+import type {
+  ClientLaunchState,
+  CloudRealmSummary,
+  LiveServerState,
+  ServerOverview,
+} from '../lib/types';
 import { AppShell } from '../components/layout/AppShell';
 import { LoaderIcon } from '../components/illustrations/LoaderIcon';
 import { BackupsTab } from '../components/server/BackupsTab';
@@ -60,6 +65,7 @@ export function ServerWorkspacePage() {
   const [launchingClient, setLaunchingClient] = useState(false);
   const [syncingVault, setSyncingVault] = useState(false);
   const [vaultConfigured, setVaultConfigured] = useState(false);
+  const [cloudRealm, setCloudRealm] = useState<CloudRealmSummary | null>(null);
 
   const loadOverview = useCallback(async () => {
     if (!id) return;
@@ -147,10 +153,23 @@ export function ServerWorkspacePage() {
 
   useEffect(() => {
     if (!id) return;
-    api
-      .getLauncherProfile()
-      .then((res) => setVaultConfigured(res.cloudVault.configured))
-      .catch(() => {});
+    let active = true;
+    const loadVault = () => {
+      api
+        .getCloudVault()
+        .then((res) => {
+          if (!active) return;
+          setVaultConfigured(res.config.configured);
+          setCloudRealm(res.realms.find((r) => r.realmId === id) || null);
+        })
+        .catch(() => {});
+    };
+    loadVault();
+    const timer = window.setInterval(loadVault, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [id]);
 
   useEffect(() => {
@@ -301,9 +320,18 @@ export function ServerWorkspacePage() {
     );
   }
 
-  const { server, live } = overview;
-  const isRunning = server.stats.status === 'running';
-  const isStarting = server.stats.status === 'starting';
+  const { server: rawServer, live } = overview;
+  const isRunning = rawServer.stats.status === 'running';
+  const isStarting = rawServer.stats.status === 'starting';
+  const peerLive = Boolean(!isRunning && !isStarting && cloudRealm?.hostIsLive && cloudRealm.activeHost);
+  const server =
+    peerLive && cloudRealm?.activeHost?.address
+      ? {
+          ...rawServer,
+          publicAddress: cloudRealm.activeHost.address,
+          connectAddress: cloudRealm.activeHost.address,
+        }
+      : rawServer;
 
   return (
     <AppShell>
@@ -324,7 +352,11 @@ export function ServerWorkspacePage() {
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-8">
             <div className="space-y-3 min-w-0">
               <div className="flex flex-wrap items-center gap-3">
-                <StatusBeacon status={server.stats.status} />
+                {peerLive && cloudRealm?.activeHost ? (
+                  <Badge tone="accent">Live · Hosted by {cloudRealm.activeHost.username}</Badge>
+                ) : (
+                  <StatusBeacon status={server.stats.status} />
+                )}
                 <Badge tone="info">
                   <LoaderIcon loader={server.loader} className="h-3.5 w-3.5" />
                   <span>{server.loader.toUpperCase()}</span>

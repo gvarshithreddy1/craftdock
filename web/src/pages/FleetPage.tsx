@@ -465,6 +465,16 @@ export function FleetPage() {
               const ramPct = Math.min(100, Math.round((ramUsed / (srv.ram_mb || 4096)) * 100));
               const cloudInfo = cloudById.get(srv.id);
               const peerLive = Boolean(!isRunning && !isStarting && cloudInfo?.hostIsLive && cloudInfo.activeHost);
+              const displayAddress =
+                peerLive && cloudInfo?.activeHost?.address
+                  ? cloudInfo.activeHost.address
+                  : srv.connectAddress;
+              const displayAddressLabel =
+                peerLive && cloudInfo?.activeHost
+                  ? `Live Host Address (${cloudInfo.activeHost.username})`
+                  : srv.verifiedConnect
+                    ? 'Verified AutoModpack Address'
+                    : 'Server Address';
 
               return (
                 <Card
@@ -507,7 +517,7 @@ export function FleetPage() {
                           onClick={() => handleQuickPlay(srv)}
                           leftIcon={<GameController className="h-4 w-4" weight="duotone" />}
                         >
-                          Play
+                          {peerLive ? 'Join & Play' : 'Play'}
                         </Button>
                         <Button
                           variant={isRunning || isStarting ? 'danger' : 'secondary'}
@@ -572,16 +582,16 @@ export function FleetPage() {
                     <div className="flex items-center justify-between gap-4 rounded-2xl bg-well border border-border/35 px-5 py-4">
                       <div className="min-w-0 space-y-1">
                         <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                          {srv.verifiedConnect ? 'Verified AutoModpack Address' : 'Server Address'}
+                          {displayAddressLabel}
                         </p>
                         <p className="font-mono text-sm text-foreground truncate">
-                          {srv.connectAddress}
+                          {displayAddress}
                         </p>
                       </div>
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => copyText(srv.connectAddress, 'Server address')}
+                        onClick={() => copyText(displayAddress, 'Server address')}
                         leftIcon={<Copy className="h-4 w-4" weight="duotone" />}
                       >
                         Copy
