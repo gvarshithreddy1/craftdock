@@ -3,6 +3,13 @@ import { z } from 'zod';
 import { requireAuth } from '../auth.js';
 import { serverManager } from '../services/serverManager.js';
 import type { PlayerActionType } from '../services/playerManager.js';
+import {
+  acquireCloudHostLock,
+  getCloudVaultConfig,
+  releaseCloudHostLock,
+} from '../services/cloudVault.js';
+import { startHostHeartbeat, stopHostHeartbeat } from './launcher.js';
+import { getLauncherProfile } from '../services/clientLauncher.js';
 
 export const serversRouter = Router();
 
@@ -158,9 +165,32 @@ serversRouter.delete('/:id', async (req, res) => {
   }
 });
 
+function announceCloudHostIfConfigured(serverId: string): void {
+  const vaultCfg = getCloudVaultConfig();
+  if (!vaultCfg.configured || !vaultCfg.publicAddress) return;
+  const row = serverManager.getServerRow(serverId);
+  if (!row) return;
+  const profile = getLauncherProfile();
+  const serverDir = serverManager.getServerDir(serverId);
+  void acquireCloudHostLock({
+    server: row,
+    serverDir,
+    installedMods: serverManager.listInstalledMods(serverId),
+    username: profile.username,
+    address: vaultCfg.publicAddress,
+  })
+    .then((lock) => {
+      if (lock.acquired) {
+        startHostHeartbeat(serverId, profile.username, vaultCfg.publicAddress);
+      }
+    })
+    .catch(() => {});
+}
+
 serversRouter.post('/:id/start', async (req, res) => {
   try {
     const server = await serverManager.startServer(req.params.id);
+    announceCloudHostIfConfigured(req.params.id);
     res.json({ server });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -169,7 +199,13 @@ serversRouter.post('/:id/start', async (req, res) => {
 
 serversRouter.post('/:id/stop', async (req, res) => {
   try {
+    stopHostHeartbeat(req.params.id);
     const server = await serverManager.stopServer(req.params.id);
+    const vaultCfg = getCloudVaultConfig();
+    if (vaultCfg.configured) {
+      const profile = getLauncherProfile();
+      void releaseCloudHostLock(req.params.id, profile.username).catch(() => {});
+    }
     res.json({ server });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -183,6 +219,7 @@ serversRouter.post('/:id/restart', async (req, res) => {
       createBackupFirst,
       createdBy: req.user!.username,
     });
+    announceCloudHostIfConfigured(req.params.id);
     res.json({ server });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

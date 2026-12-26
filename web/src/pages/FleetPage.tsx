@@ -90,6 +90,11 @@ export function FleetPage() {
     return () => window.clearInterval(timer);
   }, [loadServers, hasStartingServer]);
 
+  useEffect(() => {
+    const timer = window.setInterval(loadCloudRealms, 15000);
+    return () => window.clearInterval(timer);
+  }, [loadCloudRealms]);
+
   useStaggerReveal(rootRef, [loading, servers.length]);
   useIllustrationFloat(illusRef);
 
@@ -191,10 +196,37 @@ export function FleetPage() {
     }
   };
 
+  const handleImportAndPlay = async (realmId: string) => {
+    setImportingRealmId(realmId);
+    try {
+      const imported = await api.importCloudRealm(realmId);
+      const res = await api.playServer(imported.server.id, { autoHost: true });
+      notify(
+        res.mode === 'joined_peer'
+          ? `Joining ${res.peerHostName}'s live host`
+          : `Launching ${imported.server.name}`,
+        'success',
+        `Connecting to ${res.connectAddress}`
+      );
+      await Promise.all([loadServers(), loadCloudRealms()]);
+      navigate(`/servers/${imported.server.id}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not join server', 'error');
+    } finally {
+      setImportingRealmId(null);
+    }
+  };
+
   const unimportedCloudRealms = useMemo(() => {
     const localIds = new Set(servers.map((s) => s.id));
     return cloudRealms.filter((r) => !localIds.has(r.realmId));
   }, [cloudRealms, servers]);
+
+  const cloudById = useMemo(() => {
+    const map = new Map<string, CloudRealmSummary>();
+    for (const r of cloudRealms) map.set(r.realmId, r);
+    return map;
+  }, [cloudRealms]);
 
   const handleCloseCreate = useCallback(() => setCreateOpen(false), []);
 
@@ -322,6 +354,61 @@ export function FleetPage() {
           </section>
         )}
 
+        {/* Shared Cloud Sync Servers not yet imported locally (shown FIRST so friends see Play right away!) */}
+        {unimportedCloudRealms.length > 0 && (
+          <section data-reveal className="space-y-6">
+            <div className="space-y-1">
+              <p className="font-mono text-xs uppercase tracking-[0.16em] text-accent">
+                Friends&apos; Shared Servers
+              </p>
+              <h2 className="font-heading text-2xl sm:text-3xl font-bold text-foreground">
+                Ready to Play
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {unimportedCloudRealms.map((realm) => (
+                <Card key={realm.realmId} className="flex flex-col justify-between gap-6">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Badge tone={realm.hostIsLive ? 'accent' : 'neutral'}>
+                        {realm.hostIsLive && realm.activeHost
+                          ? `Live · Hosted by ${realm.activeHost.username}`
+                          : 'Offline · Click Play to Host'}
+                      </Badge>
+                      <Badge tone="info">{realm.loader.toUpperCase()}</Badge>
+                      <Badge tone="neutral">MC {realm.mcVersion}</Badge>
+                    </div>
+                    <h3 className="font-heading text-2xl font-bold text-foreground">{realm.name}</h3>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {realm.mods.length} mods synced
+                      {realm.latestWorldBy ? ` · Last world save by ${realm.latestWorldBy}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      loading={importingRealmId === realm.realmId}
+                      onClick={() => handleImportAndPlay(realm.realmId)}
+                      leftIcon={<GameController className="h-4 w-4" weight="duotone" />}
+                    >
+                      {realm.hostIsLive ? 'Join & Play' : 'Play'}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      loading={importingRealmId === realm.realmId}
+                      onClick={() => handleImportCloudRealm(realm.realmId)}
+                      leftIcon={<CloudArrowDown className="h-4 w-4" weight="duotone" />}
+                    >
+                      Import Only
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Fleet Cards / Empty State */}
         {loading ? (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
@@ -332,7 +419,7 @@ export function FleetPage() {
               />
             ))}
           </div>
-        ) : servers.length === 0 ? (
+        ) : servers.length === 0 && unimportedCloudRealms.length === 0 ? (
           <Card data-reveal className="p-10 sm:p-16 text-center">
             <div className="mx-auto max-w-xl space-y-8">
               <div className="mx-auto max-w-md overflow-hidden rounded-3xl border border-border/35 bg-well">
@@ -360,7 +447,7 @@ export function FleetPage() {
               </Button>
             </div>
           </Card>
-        ) : filtered.length === 0 ? (
+        ) : servers.length === 0 ? null : filtered.length === 0 ? (
           <Card data-reveal className="text-center py-16 space-y-4">
             <p className="font-heading text-xl font-semibold text-foreground">
               No servers match &ldquo;{search}&rdquo;
@@ -376,6 +463,8 @@ export function FleetPage() {
               const isStarting = srv.stats.status === 'starting';
               const ramUsed = srv.stats.memoryMb ?? 0;
               const ramPct = Math.min(100, Math.round((ramUsed / (srv.ram_mb || 4096)) * 100));
+              const cloudInfo = cloudById.get(srv.id);
+              const peerLive = Boolean(!isRunning && !isStarting && cloudInfo?.hostIsLive && cloudInfo.activeHost);
 
               return (
                 <Card
@@ -389,7 +478,11 @@ export function FleetPage() {
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="space-y-2.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-3">
-                          <StatusBeacon status={srv.stats.status} />
+                          {peerLive && cloudInfo?.activeHost ? (
+                            <Badge tone="accent">Live · Hosted by {cloudInfo.activeHost.username}</Badge>
+                          ) : (
+                            <StatusBeacon status={srv.stats.status} />
+                          )}
                           <Badge tone="info">
                             <LoaderIcon loader={srv.loader} className="h-3.5 w-3.5" />
                             <span>{srv.loader.toUpperCase()}</span>
@@ -559,50 +652,6 @@ export function FleetPage() {
             })}
           </section>
         )}
-      {/* Shared Cloud Vault Realms not yet imported locally */}
-      {unimportedCloudRealms.length > 0 && (
-        <section data-reveal className="space-y-6">
-          <div className="space-y-1">
-            <p className="font-mono text-xs uppercase tracking-[0.16em] text-info">
-              Shared Cloud Sync
-            </p>
-            <h2 className="font-heading text-2xl sm:text-3xl font-bold text-foreground">
-              Friends&apos; Shared Servers
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {unimportedCloudRealms.map((realm) => (
-              <Card key={realm.realmId} className="flex flex-col justify-between gap-6">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <Badge tone={realm.hostIsLive ? 'accent' : 'neutral'}>
-                      {realm.hostIsLive && realm.activeHost
-                        ? `Live · Hosted by ${realm.activeHost.username}`
-                        : 'Offline · Ready to Host'}
-                    </Badge>
-                    <Badge tone="info">{realm.loader.toUpperCase()}</Badge>
-                    <Badge tone="neutral">MC {realm.mcVersion}</Badge>
-                  </div>
-                  <h3 className="font-heading text-2xl font-bold text-foreground">{realm.name}</h3>
-                  <p className="font-mono text-xs text-muted-foreground">
-                    {realm.mods.length} mods synced
-                    {realm.latestWorldBy ? ` · Last world save by ${realm.latestWorldBy}` : ''}
-                  </p>
-                </div>
-
-                <Button
-                  loading={importingRealmId === realm.realmId}
-                  onClick={() => handleImportCloudRealm(realm.realmId)}
-                  leftIcon={<CloudArrowDown className="h-4 w-4" weight="duotone" />}
-                >
-                  Import Server
-                </Button>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
       </div>
 
       <CreateServerModal

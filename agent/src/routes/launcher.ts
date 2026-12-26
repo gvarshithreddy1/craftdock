@@ -36,7 +36,7 @@ launcherRouter.use(requireAuth);
 
 const hostHeartbeats = new Map<string, ReturnType<typeof setInterval>>();
 
-function startHostHeartbeat(serverId: string, username: string, address: string): void {
+export function startHostHeartbeat(serverId: string, username: string, address: string): void {
   stopHostHeartbeat(serverId);
   const timer = setInterval(async () => {
     try {
@@ -215,6 +215,21 @@ launcherRouter.post('/play/:serverId', async (req, res) => {
           connectAddress = `127.0.0.1:${started.port}`;
           mode = 'hosted_local';
         }
+      } else if (vaultCfg.configured && vaultCfg.publicAddress) {
+        // Server is already running on this machine — ensure Cloud Sync advertises us as the live host
+        void acquireCloudHostLock({
+          server,
+          serverDir,
+          installedMods: serverManager.listInstalledMods(serverId),
+          username,
+          address: vaultCfg.publicAddress,
+        })
+          .then((lock) => {
+            if (lock.acquired) {
+              startHostHeartbeat(serverId, username, vaultCfg.publicAddress);
+            }
+          })
+          .catch(() => {});
       }
     }
 
@@ -309,6 +324,14 @@ launcherRouter.post('/vault/join', async (req, res) => {
   try {
     const config = await importVaultInviteCode(code);
     const realms = await listCloudRealms();
+    // Auto-import all discovered shared servers so the friend sees them immediately with a Play button
+    for (const realm of realms) {
+      try {
+        await serverManager.importCloudRealm(realm, req.user!.username);
+      } catch {
+        // continue importing remaining servers even if one fails
+      }
+    }
     res.json({ config, realms });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });

@@ -11,8 +11,9 @@ import { authRouter } from './routes/auth.js';
 import { serversRouter } from './routes/servers.js';
 import { modsRouter } from './routes/mods.js';
 import { settingsRouter } from './routes/settings.js';
-import { launcherRouter } from './routes/launcher.js';
-import { getCloudVaultConfig } from './services/cloudVault.js';
+import { launcherRouter, startHostHeartbeat } from './routes/launcher.js';
+import { acquireCloudHostLock, getCloudVaultConfig } from './services/cloudVault.js';
+import { getLauncherProfile } from './services/clientLauncher.js';
 import { autoResumeManagedTunnelIfClaimed } from './services/tunnelManager.js';
 import { getVersionCatalog } from './services/versionCatalog.js';
 import type { ServerLoader } from './db.js';
@@ -21,6 +22,34 @@ async function bootstrap() {
   ensureDefaultAdmin();
   await serverManager.init();
   autoResumeManagedTunnelIfClaimed();
+
+  // If Cloud Sync + public address are configured and a local server is already running,
+  // advertise it as the live host so friends immediately see it online and can 1-click join.
+  const bootVault = getCloudVaultConfig();
+  if (bootVault.configured && bootVault.publicAddress) {
+    void serverManager
+      .listServers()
+      .then(async (list) => {
+        const profile = getLauncherProfile();
+        for (const srv of list) {
+          if (srv.stats.status === 'running' || srv.stats.status === 'starting') {
+            const row = serverManager.getServerRow(srv.id);
+            if (!row) continue;
+            const lock = await acquireCloudHostLock({
+              server: row,
+              serverDir: serverManager.getServerDir(srv.id),
+              installedMods: serverManager.listInstalledMods(srv.id),
+              username: profile.username,
+              address: bootVault.publicAddress,
+            }).catch(() => null);
+            if (lock?.acquired) {
+              startHostHeartbeat(srv.id, profile.username, bootVault.publicAddress);
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  }
 
   const app = express();
   const allowedOrigins =
