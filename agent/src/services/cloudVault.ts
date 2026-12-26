@@ -18,6 +18,37 @@ import { getManagedResourcePacks } from './resourcePackManager.js';
 const GITHUB_API = 'https://api.github.com';
 const HOST_LOCK_STALE_MS = 3 * 60 * 1000; // 3 minutes without heartbeat = stale lock
 
+// Authoritative UTC clock offset derived from GitHub's HTTP `Date` response header.
+// Eliminates false lock expirations when a friend's PC or VM has a skewed system clock / timezone.
+let githubClockOffsetMs = 0;
+
+function recordGitHubServerClock(res: Response): number {
+  const dateHeader = res.headers.get('date');
+  if (dateHeader) {
+    const serverMs = Date.parse(dateHeader);
+    if (Number.isFinite(serverMs)) {
+      githubClockOffsetMs = serverMs - Date.now();
+      return serverMs;
+    }
+  }
+  return Date.now() + githubClockOffsetMs;
+}
+
+function nowAuthoritativeMs(): number {
+  return Date.now() + githubClockOffsetMs;
+}
+
+function isLoopbackAddress(addr: string | null | undefined): boolean {
+  const clean = (addr || '').trim().toLowerCase();
+  if (!clean) return true;
+  return (
+    clean.startsWith('127.') ||
+    clean.startsWith('localhost') ||
+    clean.startsWith('0.0.0.0') ||
+    clean.startsWith('[::1]')
+  );
+}
+
 export interface CloudVaultConfig {
   configured: boolean;
   repo: string;
@@ -261,17 +292,18 @@ async function readRepoJsonFile<T>(
   repo: string,
   token: string,
   filePath: string
-): Promise<{ data: T; sha: string } | null> {
+): Promise<{ data: T; sha: string; serverNowMs: number } | null> {
   const res = await fetch(`${GITHUB_API}/repos/${repo}/contents/${filePath}`, {
     headers: ghHeaders(token),
   });
+  const serverNowMs = recordGitHubServerClock(res);
   if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error(`GitHub read error (${res.status}) for ${filePath}`);
   }
   const payload = (await res.json()) as { content: string; sha: string };
   const decoded = Buffer.from(payload.content, 'base64').toString('utf8');
-  return { data: JSON.parse(decoded) as T, sha: payload.sha };
+  return { data: JSON.parse(decoded) as T, sha: payload.sha, serverNowMs };
 }
 
 async function writeRepoJsonFile(
@@ -293,6 +325,7 @@ async function writeRepoJsonFile(
     headers: ghHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
+  recordGitHubServerClock(res);
   if (res.status === 409) {
     return { ok: false, conflict: true };
   }
@@ -303,11 +336,18 @@ async function writeRepoJsonFile(
   return { ok: true };
 }
 
-export function isHostLockLive(activeHost: CloudActiveHost | null | undefined): boolean {
+export function isHostLockLive(
+  activeHost: CloudActiveHost | null | undefined,
+  referenceNowMs?: number
+): boolean {
   if (!activeHost?.heartbeatAt) return false;
+  if (isLoopbackAddress(activeHost.address)) return false;
   const beatMs = new Date(activeHost.heartbeatAt).getTime();
   if (!Number.isFinite(beatMs)) return false;
-  return Date.now() - beatMs < HOST_LOCK_STALE_MS;
+  const nowMs = referenceNowMs ?? nowAuthoritativeMs();
+  // Live if heartbeat was within HOST_LOCK_STALE_MS in the past (and not wildly in the future)
+  const ageMs = nowMs - beatMs;
+  return ageMs < HOST_LOCK_STALE_MS && ageMs > -HOST_LOCK_STALE_MS;
 }
 
 export async function listCloudRealms(): Promise<CloudRealmSummary[]> {
@@ -317,6 +357,7 @@ export async function listCloudRealms(): Promise<CloudRealmSummary[]> {
   const res = await fetch(`${GITHUB_API}/repos/${creds.repo}/contents/realms`, {
     headers: ghHeaders(creds.token),
   });
+  recordGitHubServerClock(res);
   if (res.status === 404) return [];
   if (!res.ok) {
     throw new Error(`Could not list Cloud Vault realms (HTTP ${res.status})`);
@@ -336,7 +377,7 @@ export async function listCloudRealms(): Promise<CloudRealmSummary[]> {
       if (stateFile) {
         results.push({
           ...stateFile.data,
-          hostIsLive: isHostLockLive(stateFile.data.activeHost),
+          hostIsLive: isHostLockLive(stateFile.data.activeHost, stateFile.serverNowMs),
         });
       }
     } catch {
@@ -358,7 +399,7 @@ export async function getCloudRealmState(realmId: string): Promise<CloudRealmSum
   if (!found) return null;
   return {
     ...found.data,
-    hostIsLive: isHostLockLive(found.data.activeHost),
+    hostIsLive: isHostLockLive(found.data.activeHost, found.serverNowMs),
   };
 }
 
@@ -440,19 +481,29 @@ export async function acquireCloudHostLock(opts: {
 
   const filePath = `realms/${opts.server.id}/state.json`;
   const existing = await readRepoJsonFile<CloudRealmState>(creds.repo, creds.token, filePath);
+  const serverNowMs = existing?.serverNowMs ?? nowAuthoritativeMs();
 
-  if (existing && isHostLockLive(existing.data.activeHost)) {
+  if (existing && isHostLockLive(existing.data.activeHost, serverNowMs)) {
     const holder = existing.data.activeHost!;
     if (holder.username.toLowerCase() !== opts.username.toLowerCase()) {
       return { acquired: false, currentHost: holder };
     }
   }
 
-  const now = new Date().toISOString();
+  // Never advertise a loopback-only address (127.0.0.1 / localhost) as a shared Cloud Sync host
+  if (isLoopbackAddress(opts.address)) {
+    return { acquired: true, currentHost: null };
+  }
+
+  const now = new Date(serverNowMs).toISOString();
   const nextHost: CloudActiveHost = {
     username: opts.username,
     address: opts.address,
-    startedAt: existing?.data.activeHost?.startedAt || now,
+    startedAt:
+      existing?.data.activeHost &&
+      existing.data.activeHost.username.toLowerCase() === opts.username.toLowerCase()
+        ? existing.data.activeHost.startedAt
+        : now,
     heartbeatAt: now,
   };
 
