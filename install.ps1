@@ -205,23 +205,16 @@ Write-Host "[CraftDock] Building CraftDock Agent & UI..." -ForegroundColor Cyan
 Invoke-Checked "npm run build" { & npm.cmd run build }
 Write-Host "[OK] CraftDock built successfully" -ForegroundColor Green
 
-# 5. Create silent launcher wrapper + Desktop & Start Menu shortcuts
-$LauncherVbs = Join-Path $InstallDir "desktop\launch-craftdock.vbs"
+# 5. Create Desktop & Start Menu shortcuts pointing directly to Electron (GUI app, no console window)
 $DesktopDir = Join-Path $InstallDir "desktop"
-@"
-Set WshShell = CreateObject("WScript.Shell")
-WshShell.CurrentDirectory = "$DesktopDir"
-WshShell.Run """$ElectronExe"" .", 0, False
-"@ | Set-Content -Path $LauncherVbs -Encoding ASCII
-
 $WshShell = New-Object -ComObject WScript.Shell
 $DesktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "CraftDock Launcher.lnk"
 $StartMenuShortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "CraftDock Launcher.lnk"
 
 foreach ($lnkPath in @($DesktopShortcut, $StartMenuShortcut)) {
     $sc = $WshShell.CreateShortcut($lnkPath)
-    $sc.TargetPath = "wscript.exe"
-    $sc.Arguments = """$LauncherVbs"""
+    $sc.TargetPath = $ElectronExe
+    $sc.Arguments = "."
     $sc.WorkingDirectory = $DesktopDir
     $sc.Description = "CraftDock Modded Minecraft Launcher"
     $sc.Save()
@@ -232,5 +225,5 @@ Write-Host "[OK] Java 21, Minecraft, Fabric Loader, mods & playit tunnel auto-do
 Write-Host ""
 Write-Host "[CraftDock] Launching CraftDock Launcher (Setup Wizard will open automatically)..." -ForegroundColor Cyan
 
-Start-Process -FilePath "wscript.exe" -ArgumentList """$LauncherVbs"""
+Start-Process -FilePath $ElectronExe -ArgumentList "." -WorkingDirectory $DesktopDir
 Write-Host "[OK] CraftDock Launcher started!" -ForegroundColor Green
