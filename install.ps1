@@ -67,11 +67,13 @@ function Invoke-Checked([string]$Label, [scriptblock]$Cmd) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $global:LASTEXITCODE = 0
+    $error.Clear()
     & $Cmd
+    $ok = $?
     $code = $LASTEXITCODE
     $ErrorActionPreference = $prev
-    if ($code -ne 0) {
-        throw "$Label failed with exit code $code."
+    if ($code -ne 0 -or (-not $ok -and $error.Count -gt 0)) {
+        throw "$Label failed (exit code $code)."
     }
 }
 
@@ -182,21 +184,25 @@ if (-not (Test-Path (Join-Path $InstallDir "package.json"))) {
 Set-Location $InstallDir
 
 # 4. Install dependencies, download Electron binary & build
+# Use npm.cmd (never npm.ps1) so Restricted PowerShell ExecutionPolicy never blocks install.
 Write-Host "[CraftDock] Installing dependencies (agent, web, desktop)..." -ForegroundColor Cyan
-Invoke-Checked "npm install (agent)" { & npm --prefix agent install --no-audit --no-fund }
-Invoke-Checked "npm install (web)" { & npm --prefix web install --no-audit --no-fund }
-Invoke-Checked "npm install (desktop)" { & npm --prefix desktop install --no-audit --no-fund }
+Invoke-Checked "npm install (agent)" { & npm.cmd --prefix agent install --no-audit --no-fund }
+Invoke-Checked "npm install (web)" { & npm.cmd --prefix web install --no-audit --no-fund }
+Invoke-Checked "npm install (desktop)" { & npm.cmd --prefix desktop install --no-audit --no-fund }
 
 $ElectronExe = Join-Path $InstallDir "desktop\node_modules\electron\dist\electron.exe"
 if (-not (Test-Path $ElectronExe)) {
     Write-Host "[CraftDock] Downloading Electron desktop runtime..." -ForegroundColor Cyan
     Push-Location (Join-Path $InstallDir "desktop")
-    Invoke-Checked "electron binary download" { & node node_modules\electron\install.js }
-    Pop-Location
+    try {
+        Invoke-Checked "electron binary download" { & node node_modules\electron\install.js }
+    } finally {
+        Pop-Location
+    }
 }
 
 Write-Host "[CraftDock] Building CraftDock Agent & UI..." -ForegroundColor Cyan
-Invoke-Checked "npm run build" { & npm run build }
+Invoke-Checked "npm run build" { & npm.cmd run build }
 Write-Host "[OK] CraftDock built successfully" -ForegroundColor Green
 
 # 5. Create silent launcher wrapper + Desktop & Start Menu shortcuts
