@@ -96,6 +96,23 @@ export function OverviewTab({
     }
   };
 
+  const handleCopyFriendInvite = async () => {
+    try {
+      const { code } = await api.createVaultInvite();
+      await navigator.clipboard.writeText(code);
+      notify(
+        'Friend Invite Code copied',
+        'success',
+        'Send this craftdock-vault:... code to your friends to paste in their CraftDock Setup Wizard.'
+      );
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Set up Cloud Sync in the Setup Wizard first',
+        'error'
+      );
+    }
+  };
+
   const quickAction = async (
     action: 'set_day_clear' | 'keep_inventory_on' | 'keep_inventory_off' | 'broadcast',
     value?: string
@@ -348,10 +365,10 @@ export function OverviewTab({
           <div className="flex flex-wrap items-center gap-4 pt-6 border-t border-border/30">
             <Button
               variant="secondary"
-              onClick={() => copyText(joinUrl, 'Public friend join page URL')}
+              onClick={handleCopyFriendInvite}
               leftIcon={<LinkSimple className="h-4 w-4" weight="bold" />}
             >
-              Copy Public Join Link
+              Copy Friend Invite
             </Button>
 
             <a href={joinUrl} target="_blank" rel="noreferrer">

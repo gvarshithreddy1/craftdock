@@ -224,6 +224,23 @@ export function ServerWorkspacePage() {
     }
   };
 
+  const handleCopyFriendInvite = async () => {
+    try {
+      const { code } = await api.createVaultInvite();
+      await navigator.clipboard.writeText(code);
+      notify(
+        'Friend Invite Code copied',
+        'success',
+        'Send this craftdock-vault:... code to your friends to paste in their CraftDock Setup Wizard.'
+      );
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : 'Set up Cloud Sync in the Setup Wizard first',
+        'error'
+      );
+    }
+  };
+
   useStaggerReveal(rootRef, [loading, activeTab]);
 
   const handlePower = async (action: 'start' | 'stop' | 'restart') => {
@@ -287,7 +304,6 @@ export function ServerWorkspacePage() {
   const { server, live } = overview;
   const isRunning = server.stats.status === 'running';
   const isStarting = server.stats.status === 'starting';
-  const joinUrl = `${window.location.origin}/join/${server.id}`;
 
   return (
     <AppShell>
@@ -407,10 +423,10 @@ export function ServerWorkspacePage() {
               <Button
                 variant="outline"
                 size="md"
-                onClick={() => copyText(joinUrl, 'Public friend link')}
+                onClick={handleCopyFriendInvite}
                 leftIcon={<LinkSimple className="h-4 w-4" weight="bold" />}
               >
-                Copy Friend Link
+                Copy Friend Invite
               </Button>
             </div>
           </div>
